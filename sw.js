@@ -1,5 +1,5 @@
 /* Service worker : l'application fonctionne hors ligne (sauf la base produits en ligne). */
-const VERSION = 'nutriscan-v1';
+const VERSION = 'nutriscan-v2';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/foods.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

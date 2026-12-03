@@ -195,11 +195,21 @@
     if (e && e.name === 'NotFoundError') return 'Aucune caméra trouvée sur cet appareil.';
     return 'Impossible d\'ouvrir la caméra' + (e && e.message ? ' : ' + esc(e.message) : '.');
   }
+  // Demande l'accès à la caméra ARRIÈRE (repli sur n'importe quelle caméra si
+  // l'appareil n'en a pas, ex. ordinateur portable).
+  async function getRearStream() {
+    const size = { width: { ideal: 1280 }, height: { ideal: 960 } };
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: { exact: 'environment' } }, size) });
+    } catch (e) {
+      if (e && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
+        return navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: { ideal: 'environment' } }, size) });
+      }
+      throw e;
+    }
+  }
   async function openCamera(video) {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }
-    });
+    const stream = await getRearStream();
     video.srcObject = stream;
     await video.play();
     return stream;
@@ -228,15 +238,23 @@
   const scanMsg = $('#scan-msg');
   let scanStream = null, scanLoop = null, zxingReader = null, scanBusy = false;
 
+  let scanStarting = false;
   async function startScan() {
+    if (scanStarting || scanLoop || zxingReader) return;
     if (!cameraSupported()) return setMsg(scanMsg, cameraError(), true);
-    setMsg(scanMsg, '<span class="spinner"></span>Ouverture de la caméra…');
+    scanStarting = true;
+    setMsg(scanMsg, '<span class="spinner"></span>Ouverture de la caméra arrière… Autorisez l\'accès à la caméra si le téléphone le demande.');
     $('#scan-start').hidden = true;
     $('#scan-stop').hidden = false;
     try {
+      // 1) D'abord la caméra arrière : c'est ici que le téléphone demande l'autorisation
+      scanStream = await getRearStream();
+      if (!scanStarting) { closeStream(scanStream); scanStream = null; return; } // arrêté entre-temps
       const detector = await getBarcodeDetector();
       if (detector) {
-        scanStream = await openCamera(scanVideo);
+        // 2a) Lecteur de code-barres intégré au navigateur (Android / Chrome)
+        scanVideo.srcObject = scanStream;
+        await scanVideo.play();
         scanLoop = true;
         const tick = async () => {
           if (!scanLoop) return;
@@ -250,19 +268,26 @@
         };
         tick();
       } else {
-        // Repli : bibliothèque ZXing (iPhone / Firefox)
-        await loadScript(CDN.zxing);
+        // 2b) Repli : bibliothèque ZXing (iPhone / Firefox)
+        scanVideo.srcObject = scanStream;
+        scanVideo.play().catch(() => {});
+        $('#scan-placeholder').hidden = true;
+        try {
+          await loadScript(CDN.zxing);
+        } catch (e) {
+          throw new Error('le lecteur de code-barres n\'a pas pu être téléchargé (connexion internet requise la première fois). Vous pouvez taper le code à la main');
+        }
+        if (!scanStarting) return; // arrêté pendant le chargement
         const hints = new Map();
         hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
           ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E
         ]);
         zxingReader = new ZXing.BrowserMultiFormatReader(hints, 200);
-        await zxingReader.decodeFromConstraints(
-          { audio: false, video: { facingMode: { ideal: 'environment' } } },
+        await zxingReader.decodeFromStream(
+          scanStream,
           scanVideo,
           (result) => { if (result && zxingReader) onBarcode(result.getText()); }
         );
-        scanStream = scanVideo.srcObject;
       }
       scanBox.classList.add('scanning');
       $('#scan-placeholder').hidden = true;
@@ -270,9 +295,12 @@
     } catch (e) {
       stopScan();
       setMsg(scanMsg, cameraError(e), true);
+    } finally {
+      scanStarting = false;
     }
   }
   function stopScan() {
+    scanStarting = false;
     scanLoop = null;
     if (zxingReader) { try { zxingReader.reset(); } catch (e) { /* */ } zxingReader = null; }
     closeStream(scanStream || scanVideo.srcObject);
@@ -675,6 +703,8 @@
     dlg.scrollTop = 0;
   }
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  // Fiche fermée : on relance le scan pour enchaîner les produits
+  dlg.addEventListener('close', () => { if (currentTab === 'scan' && !document.hidden) startScan(); });
 
   // ---------------------------------------------------------------- Journal
   let journalDate = new Date();
@@ -771,6 +801,7 @@
   updateNet();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { stopScan(); stopPhotoCam(); }
+    else if (currentTab === 'scan' && !dlg.open && !scanBusy) startScan(); // retour dans l'app
   });
   renderSearchHome();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -779,6 +810,24 @@
   // Accès rapide via l'URL : #search, #photo, #journal
   const h = location.hash.replace('#', '');
   if (['scan', 'photo', 'search', 'journal'].includes(h)) showTab(h);
+
+  // Au lancement : demande tout de suite l'accès à la caméra arrière et
+  // démarre le scan (sauf si l'accès a déjà été refusé).
+  (async () => {
+    if (currentTab !== 'scan' || !cameraSupported() || !window.isSecureContext) {
+      if (currentTab === 'scan' && !window.isSecureContext) setMsg(scanMsg, cameraError(), true);
+      return;
+    }
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const st = await navigator.permissions.query({ name: 'camera' });
+        if (st.state === 'denied') {
+          return setMsg(scanMsg, 'L\'accès à la caméra est bloqué. Autorisez-le dans les réglages du navigateur (icône 🔒 à côté de l\'adresse), puis touchez « Lancer le scan ».', true);
+        }
+      }
+    } catch (e) { /* API Permissions indisponible (ex. iPhone) : on demande directement */ }
+    startScan();
+  })();
 
   // Exposé pour les tests
   window.NutriScan = { openDetail, fromOFF, fromLocal, matchFoods, totals, showTab };
