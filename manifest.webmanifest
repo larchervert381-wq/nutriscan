@@ -1,0 +1,22 @@
+{
+  "name": "Nutri Scan — tout savoir sur ce que vous mangez et buvez",
+  "short_name": "Nutri Scan",
+  "description": "Scannez un code-barres ou prenez en photo un aliment ou une boisson pour connaître ses calories, nutriments, Nutri-Score, allergènes et additifs.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f4",
+  "theme_color": "#1f9d55",
+  "categories": ["food", "health", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Prendre une photo", "url": "./#photo" },
+    { "name": "Mon journal", "url": "./#journal" }
+  ]
+}
