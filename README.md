@@ -39,10 +39,25 @@ python3 -m http.server 8000
 (Settings → Pages → Branch → `/ (root)`), puis ouvrez l'adresse `https://<utilisateur>.github.io/nutriscan/`
 sur le téléphone. Menu du navigateur → **« Ajouter à l'écran d'accueil »** pour l'installer comme une vraie application.
 
+## NutriScan Pro (IA) — `pro.html`
+
+Une seconde interface, **NutriScan Pro**, utilise l'IA Gemini de Google :
+
+- **Saisie libre** : « 2 œufs et un avocat » → calories et macros estimées, ajoutées au journal ;
+- **Scan de code-barres** (Open Food Facts), valeurs par portion quand elles sont connues, sinon pour 100 g ;
+- **Mode frigo** : photo du frigo ou des ingrédients → 2 idées de recettes ;
+- **Coach** : bilan de la journée et conseils, avec lecture audio.
+
+Ouvrir `https://<utilisateur>.github.io/nutriscan/pro.html`, puis ⚙️ **Réglages** pour coller une clé API
+Gemini (gratuite sur [Google AI Studio](https://aistudio.google.com/apikey)) et choisir son objectif en kcal.
+La clé et le journal restent dans le téléphone (`localStorage`) ; la clé n'est envoyée qu'à l'API de Google.
+
 ## Organisation du code
 
 ```
 index.html            interface (4 onglets + fiche détaillée)
+pro.html              NutriScan Pro : journal + coach IA Gemini (fichier autonome)
+pro.webmanifest       installation de NutriScan Pro
 css/style.css         styles (mobile d'abord, thème sombre automatique)
 js/app.js             caméra, scan, reconnaissance photo, recherche, fiche, journal
 js/foods.js           base locale d'aliments/boissons + correspondance avec les classes de l'IA

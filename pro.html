@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>NutriScan Pro AI</title>
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="pro.webmanifest">
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, system-ui, sans-serif;
+            background: #f1f5f9;
+            overflow: hidden;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .safe-area-top { padding-top: env(safe-area-inset-top, 16px); }
+        .safe-area-bottom { padding-bottom: max(24px, env(safe-area-inset-bottom, 16px)); }
+
+        /* Overlays & Modals */
+        .fullscreen-overlay { position: fixed; inset: 0; z-index: 60; background: #000; display: none; flex-direction: column; }
+        .scan-frame {
+            width: 260px; height: 160px;
+            border: 2px solid #6366f1; border-radius: 24px;
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            box-shadow: 0 0 0 1000px rgba(0,0,0,0.75);
+            pointer-events: none;
+        }
+        .fridge-frame {
+            width: 85vw; max-width: 340px; height: 55vh;
+            border: 2px dashed rgba(255,255,255,0.6); border-radius: 32px;
+            position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%);
+            box-shadow: 0 0 0 1000px rgba(0,0,0,0.6);
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Cards & Animations */
+        .log-card {
+            background: white; border-radius: 24px; margin-bottom: 12px; padding: 16px;
+            border: 1px solid rgba(226, 232, 240, 0.8);
+            box-shadow: 0 4px 15px -3px rgba(0, 0, 0, 0.03);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .log-card:active { transform: scale(0.98); }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Bottom Sheet */
+        .ai-modal { position: fixed; inset: 0; z-index: 100; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(6px); display: none; align-items: flex-end; }
+        .ai-sheet {
+            background: white; width: 100%; max-height: 85vh;
+            border-top-left-radius: 32px; border-top-right-radius: 32px;
+            padding: 24px; overflow-y: auto;
+            transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 -10px 40px rgba(0,0,0,0.15);
+        }
+        .ai-sheet.active { transform: translateY(0); }
+
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+    </style>
+</head>
+<body class="safe-area-top">
+
+    <!-- Header avec macros -->
+    <header class="px-5 pt-4 pb-6 bg-white rounded-b-[36px] shadow-[0_8px_30px_rgb(0,0,0,0.04)] z-10">
+        <div class="flex justify-between items-center mb-5">
+            <div>
+                <h1 class="text-2xl font-black text-slate-900 tracking-tight">NutriScan <span class="text-indigo-600">Pro</span></h1>
+                <div class="flex items-center gap-2 mt-0.5">
+                    <a href="index.html" title="Retour à Nutri Scan (app principale)" class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-lg active:scale-95 transition-all">
+                        <i class="fa-solid fa-arrow-left text-[9px]"></i>
+                        <span>Nutri Scan</span>
+                    </a>
+                    <p class="text-[11px] font-semibold text-slate-400 capitalize" id="current-date">Aujourd'hui</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btn-settings" title="Réglages (clé API, objectif)" class="w-9 h-9 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center active:scale-95 transition-all">
+                    <i class="fa-solid fa-gear text-sm"></i>
+                </button>
+                <button id="btn-install-app" title="Installer sur mon téléphone" class="h-9 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900 text-white font-bold text-xs active:scale-95 transition-all shadow-sm">
+                    <i class="fa-solid fa-download"></i>
+                    <span class="hidden min-[400px]:inline">Installer</span>
+                </button>
+                <button id="btn-ai-advice" title="Coach nutrition IA" class="h-9 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-gradient-to-r from-indigo-50 to-purple-50 text-indigo-600 border border-indigo-100 font-bold text-xs active:scale-95 transition-all shadow-sm">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span class="hidden min-[400px]:inline">Coach</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Compteur calories & barre de progression -->
+        <div class="bg-slate-50/80 p-4 rounded-3xl border border-slate-100 mb-4">
+            <div class="flex justify-between items-baseline mb-2">
+                <div>
+                    <span id="total-kcal" class="text-4xl font-black text-slate-900 tracking-tight">0</span>
+                    <span class="text-xs font-bold text-slate-400 uppercase ml-1">/ <span id="goal-kcal">2200</span> kcal</span>
+                </div>
+                <span id="meal-count" class="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-xl">0 aliment</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200/70 rounded-full overflow-hidden">
+                <div id="kcal-bar" class="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-slate-200/50 text-center">
+                <div>
+                    <p class="text-[10px] font-bold text-slate-400 uppercase">Protéines</p>
+                    <p class="text-sm font-black text-blue-600"><span id="total-p">0</span>g</p>
+                </div>
+                <div>
+                    <p class="text-[10px] font-bold text-slate-400 uppercase">Glucides</p>
+                    <p class="text-sm font-black text-amber-600"><span id="total-g">0</span>g</p>
+                </div>
+                <div>
+                    <p class="text-[10px] font-bold text-slate-400 uppercase">Lipides</p>
+                    <p class="text-sm font-black text-rose-600"><span id="total-l">0</span>g</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Saisie IA & boutons caméra -->
+        <div class="flex gap-2">
+            <div class="relative flex-1">
+                <i class="fa-solid fa-wand-magic-sparkles absolute left-4 top-1/2 -translate-y-1/2 text-indigo-400 text-xs"></i>
+                <input type="text" id="ai-input" enterkeyhint="send" placeholder="Ex: 2 œufs et un avocat..."
+                    class="w-full bg-slate-100/80 border border-slate-200/60 rounded-2xl py-3.5 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20 transition-all">
+            </div>
+            <button id="btn-scan" title="Scanner un code-barres" class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-md active:scale-90 transition-all shrink-0">
+                <i class="fa-solid fa-barcode text-lg"></i>
+            </button>
+            <button id="btn-fridge" title="Photo de mon frigo (Recettes IA)" class="w-12 h-12 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-md shadow-emerald-200 active:scale-90 transition-all shrink-0">
+                <i class="fa-solid fa-camera text-lg"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Journal des repas (rempli par App.updateUI) -->
+    <main class="flex-1 overflow-y-auto px-5 pt-5 pb-24" id="log-list"></main>
+
+    <!-- Scanner code-barres -->
+    <div id="scanner-view" class="fullscreen-overlay">
+        <div class="p-6 flex justify-between items-center z-10 text-white">
+            <span class="text-xs font-bold uppercase tracking-widest bg-black/50 px-3 py-1.5 rounded-full backdrop-blur-md">Scanner Code-Barres</span>
+            <button id="btn-close-scanner" class="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="reader" class="flex-1 w-full"></div>
+        <div class="scan-frame"></div>
+        <div class="p-8 text-center z-10">
+            <p class="text-white/80 text-xs font-medium">Place le code-barres dans le cadre</p>
+        </div>
+    </div>
+
+    <!-- Caméra frigo (photo IA) -->
+    <div id="fridge-view" class="fullscreen-overlay">
+        <div class="p-6 flex justify-between items-center z-20 text-white">
+            <span class="text-xs font-bold uppercase tracking-widest bg-emerald-500/80 px-3 py-1.5 rounded-full backdrop-blur-md">Chef IA • Mode Frigo</span>
+            <button id="btn-close-fridge" class="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <video id="fridge-video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover z-0"></video>
+        <div class="fridge-frame"></div>
+
+        <!-- Repli sur la caméra native si le flux vidéo reste noir -->
+        <div id="fridge-fallback-prompt" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center p-8 text-center">
+            <p class="text-white/90 text-xs font-semibold mb-4 max-w-[240px]">Le flux vidéo direct est bloqué par ton application mobile.</p>
+            <label class="bg-emerald-500 text-white px-6 py-3.5 rounded-2xl font-bold text-xs shadow-lg cursor-pointer flex items-center gap-2 active:scale-95 transition-all">
+                <i class="fa-solid fa-camera"></i>
+                <span>Ouvrir l'appareil photo du téléphone</span>
+                <input type="file" id="fridge-native-cam" accept="image/*" capture="environment" class="hidden">
+            </label>
+        </div>
+
+        <div class="mt-auto pb-24 pt-8 px-6 flex flex-col items-center gap-4 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent">
+            <p class="text-white/90 text-xs font-medium text-center">Prends en photo l'intérieur de ton frigo ou tes ingrédients</p>
+            <div class="flex items-center gap-8">
+                <label title="Galerie" class="w-12 h-12 rounded-full bg-white/20 backdrop-blur-md text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all">
+                    <i class="fa-solid fa-image"></i>
+                    <input type="file" id="fridge-upload" accept="image/*" class="hidden">
+                </label>
+                <button id="btn-capture-fridge" class="w-20 h-20 rounded-full border-4 border-white flex items-center justify-center p-1 active:scale-90 transition-all shadow-xl">
+                    <div class="w-full h-full bg-white rounded-full"></div>
+                </button>
+                <label title="Caméra native" class="w-12 h-12 rounded-full bg-emerald-500/80 backdrop-blur-md text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all">
+                    <i class="fa-solid fa-camera-rotate"></i>
+                    <input type="file" id="fridge-native-cam-btn" accept="image/*" capture="environment" class="hidden">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom sheet IA -->
+    <div id="ai-modal" class="ai-modal" onclick="App.closeAI()">
+        <div class="ai-sheet safe-area-bottom" id="ai-sheet" onclick="event.stopPropagation()">
+            <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-5"></div>
+            <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+                <h2 class="text-lg font-black text-slate-800 flex items-center gap-2" id="ai-modal-title">
+                    <i class="fa-solid fa-wand-magic-sparkles text-indigo-500"></i>
+                    <span>Assistant Gemini</span>
+                </h2>
+                <div class="flex gap-2">
+                    <button id="btn-tts" title="Écouter" class="w-9 h-9 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center hidden active:scale-90 transition-all">
+                        <i class="fa-solid fa-volume-high text-sm"></i>
+                    </button>
+                    <button onclick="App.closeAI()" class="w-9 h-9 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center active:scale-90 transition-all">
+                        <i class="fa-solid fa-xmark text-sm"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="ai-response-content" class="text-slate-600 text-sm leading-relaxed space-y-3"></div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed top-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3 rounded-2xl text-xs font-bold shadow-2xl z-[200] transition-all duration-300 opacity-0 -translate-y-10 pointer-events-none flex items-center gap-2">
+        <i class="fa-solid fa-circle-info text-indigo-400"></i>
+        <span id="toast-text">Notification</span>
+    </div>
+
+    <script>
+        // Clé API Gemini : saisie par l'utilisateur dans les réglages et gardée uniquement sur le téléphone (localStorage).
+        // Ne jamais écrire une vraie clé dans ce fichier : il est public.
+        const STORE_KEY = 'nutriscanpro';
+        const GEMINI_MODEL = 'gemini-3-flash-preview';
+        const TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+
+        const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const num = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0; };
+        const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+        const App = {
+            totalKcal: 0,
+            totalP: 0,
+            totalG: 0,
+            totalL: 0,
+            goalKcal: 2200,
+            apiKey: '',
+            history: [],
+            day: todayKey(),
+            scanner: null,
+            scanHandled: false,
+            fridgeStream: null,
+            lastAiResponse: '',
+            deferredPrompt: null,
+            audio: null,
+
+            init() {
+                document.getElementById('current-date').innerText = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+                this.load();
+
+                window.addEventListener('beforeinstallprompt', (e) => {
+                    e.preventDefault();
+                    this.deferredPrompt = e;
+                });
+
+                document.getElementById('btn-settings').onclick = () => this.openSettings();
+                document.getElementById('btn-install-app').onclick = () => this.triggerInstall();
+                document.getElementById('btn-scan').onclick = () => this.startScan();
+                document.getElementById('btn-close-scanner').onclick = () => this.stopScan();
+
+                document.getElementById('btn-fridge').onclick = () => this.startFridgeCam();
+                document.getElementById('btn-close-fridge').onclick = () => this.stopFridgeCam();
+                document.getElementById('btn-capture-fridge').onclick = () => this.captureFridgePhoto();
+                ['fridge-upload', 'fridge-native-cam', 'fridge-native-cam-btn'].forEach(id => {
+                    document.getElementById(id).onchange = (e) => this.handleUploadedFridgePhoto(e);
+                });
+
+                document.getElementById('btn-ai-advice').onclick = () => this.getDailyAdvice();
+                document.getElementById('btn-tts').onclick = () => this.speakResponse();
+
+                document.getElementById('ai-input').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        this.analyzeIA(e.target.value);
+                        e.target.value = '';
+                        e.target.blur();
+                    }
+                });
+
+                // Nouveau jour pendant que l'app est ouverte : on repart d'un journal vide.
+                document.addEventListener('visibilitychange', () => {
+                    if (!document.hidden && this.day !== todayKey()) location.reload();
+                });
+
+                if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+                    navigator.serviceWorker.register('sw.js').catch(() => {});
+                }
+
+                this.recalculateTotals();
+                this.updateUI();
+            },
+
+            // --- Stockage local ---
+
+            load() {
+                try {
+                    const data = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+                    this.apiKey = data.apiKey || '';
+                    this.goalKcal = num(data.goalKcal) || 2200;
+                    this.history = Array.isArray(data.days?.[this.day]) ? data.days[this.day] : [];
+                } catch (e) {
+                    this.history = [];
+                }
+            },
+
+            save() {
+                try {
+                    const data = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+                    data.apiKey = this.apiKey;
+                    data.goalKcal = this.goalKcal;
+                    data.days = data.days || {};
+                    data.days[this.day] = this.history;
+                    // On garde 60 jours d'historique au maximum.
+                    const keys = Object.keys(data.days).sort();
+                    keys.slice(0, Math.max(0, keys.length - 60)).forEach(k => delete data.days[k]);
+                    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+                } catch (e) {
+                    this.showToast("Impossible d'enregistrer le journal.");
+                }
+            },
+
+            // --- Réglages ---
+
+            openSettings() {
+                this.showLoadingAI('', 'Réglages', 'fa-gear');
+                const masked = this.apiKey ? '•••• ' + this.apiKey.slice(-4) : 'aucune';
+                document.getElementById('ai-response-content').innerHTML = `
+                    <div class="space-y-4">
+                        <div>
+                            <label for="set-key" class="text-xs font-bold text-slate-700">Clé API Gemini <span class="font-semibold text-slate-400">(actuelle : ${escapeHtml(masked)})</span></label>
+                            <input id="set-key" type="password" autocomplete="off" placeholder="Colle ta clé ici (AIza…)" class="mt-1.5 w-full bg-slate-100 border border-slate-200 rounded-2xl py-3 px-4 text-xs outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20">
+                            <p class="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Crée une clé gratuite sur <a class="text-indigo-600 font-bold" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Elle reste sur ce téléphone et n'est envoyée qu'à Google.</p>
+                        </div>
+                        <div>
+                            <label for="set-goal" class="text-xs font-bold text-slate-700">Objectif journalier (kcal)</label>
+                            <input id="set-goal" type="number" inputmode="numeric" min="800" max="6000" value="${this.goalKcal}" class="mt-1.5 w-full bg-slate-100 border border-slate-200 rounded-2xl py-3 px-4 text-xs outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/20">
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="App.saveSettings()" class="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-bold text-xs active:scale-95 transition-all">Enregistrer</button>
+                            ${this.apiKey ? '<button onclick="App.clearKey()" class="px-4 bg-slate-100 text-slate-600 py-3.5 rounded-2xl font-bold text-xs active:scale-95 transition-all">Effacer la clé</button>' : ''}
+                        </div>
+                    </div>`;
+            },
+
+            saveSettings() {
+                const key = document.getElementById('set-key').value.trim();
+                const goal = num(document.getElementById('set-goal').value);
+                if (key) this.apiKey = key;
+                if (goal >= 800 && goal <= 6000) this.goalKcal = goal;
+                this.save();
+                this.updateUI();
+                this.closeAI();
+                this.showToast('Réglages enregistrés');
+            },
+
+            clearKey() {
+                this.apiKey = '';
+                this.save();
+                this.openSettings();
+            },
+
+            requireKey() {
+                if (this.apiKey) return true;
+                this.openSettings();
+                this.showToast('Ajoute ta clé API Gemini pour utiliser l’IA');
+                return false;
+            },
+
+            showToast(msg) {
+                const toast = document.getElementById('toast');
+                document.getElementById('toast-text').innerText = msg;
+                toast.classList.remove('opacity-0', '-translate-y-10');
+                clearTimeout(this.toastTimer);
+                this.toastTimer = setTimeout(() => toast.classList.add('opacity-0', '-translate-y-10'), 3000);
+            },
+
+            // --- Installation ---
+
+            async triggerInstall() {
+                if (this.deferredPrompt) {
+                    this.deferredPrompt.prompt();
+                    const { outcome } = await this.deferredPrompt.userChoice;
+                    if (outcome === 'accepted') this.showToast('Installation en cours !');
+                    this.deferredPrompt = null;
+                    return;
+                }
+
+                this.showLoadingAI('', 'Installer sur ton téléphone', 'fa-download');
+                document.getElementById('ai-response-content').innerHTML = `
+                    <div class="space-y-4">
+                        <p class="text-xs text-slate-600 leading-relaxed">Pour créer ton raccourci sur l'écran d'accueil :</p>
+                        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/60 space-y-3">
+                            <div class="flex items-start gap-3">
+                                <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                                <p class="text-xs text-slate-700"><strong>Sur Android (Chrome) :</strong> appuie sur les <strong>3 petits points (⋮)</strong> en haut à droite, puis <strong>« Ajouter à l'écran d'accueil »</strong> ou <strong>« Installer l'application »</strong>.</p>
+                            </div>
+                            <div class="flex items-start gap-3">
+                                <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                                <p class="text-xs text-slate-700"><strong>Sur iPhone (Safari) :</strong> appuie sur <strong>Partager</strong> (carré avec une flèche vers le haut), puis <strong>« Sur l'écran d'accueil »</strong>.</p>
+                            </div>
+                        </div>
+                        <button onclick="App.downloadAppFile()" class="w-full bg-indigo-600 text-white py-3.5 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-200 active:scale-95 transition-all">
+                            <i class="fa-solid fa-file-arrow-down"></i>
+                            <span>Télécharger le fichier de l'application (.html)</span>
+                        </button>
+                    </div>`;
+            },
+
+            async downloadAppFile() {
+                // Télécharge le fichier d'origine (et pas l'état actuel de la page, qui contient le journal).
+                let htmlContent;
+                try {
+                    const res = await fetch(location.href.split('#')[0], { cache: 'no-store' });
+                    if (!res.ok) throw new Error();
+                    htmlContent = await res.text();
+                } catch (e) {
+                    htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+                }
+                const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'NutriScan-Pro.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                this.showToast('Fichier NutriScan-Pro.html téléchargé !');
+            },
+
+            // --- API Gemini ---
+
+            async callGemini(parts, isJson = false) {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+                const payload = {
+                    contents: [{ parts: Array.isArray(parts) ? parts : [{ text: parts }] }],
+                    generationConfig: isJson ? { responseMimeType: 'application/json' } : {}
+                };
+
+                let delay = 1000;
+                for (let i = 0; i < 4; i++) {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+                        body: JSON.stringify(payload)
+                    }).catch(() => null);
+
+                    if (res && res.ok) {
+                        const data = await res.json();
+                        const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+                        if (!text) throw new Error('Réponse vide');
+                        return text;
+                    }
+                    // Clé invalide ou requête refusée : inutile de réessayer.
+                    if (res && [400, 401, 403].includes(res.status)) {
+                        const err = new Error('auth');
+                        err.status = res.status;
+                        throw err;
+                    }
+                    if (i === 3) throw new Error('API Error');
+                    await new Promise(r => setTimeout(r, delay));
+                    delay *= 2;
+                }
+            },
+
+            aiErrorMessage(e, fallback) {
+                if (e && e.message === 'auth') return '🔑 La clé API Gemini est refusée. Vérifie-la dans les réglages (⚙️).';
+                return fallback;
+            },
+
+            // --- Frigo photo IA ---
+
+            async startFridgeCam() {
+                const view = document.getElementById('fridge-view');
+                const video = document.getElementById('fridge-video');
+                const fallback = document.getElementById('fridge-fallback-prompt');
+
+                view.style.display = 'flex';
+                fallback.classList.add('hidden');
+
+                try {
+                    if (this.scanner) await this.stopScan();
+                    if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera');
+
+                    try {
+                        this.fridgeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+                    } catch (err) {
+                        this.fridgeStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    }
+
+                    // La vue a pu être fermée pendant la demande d'autorisation.
+                    if (view.style.display !== 'flex') { this.stopFridgeCam(); return; }
+
+                    video.srcObject = this.fridgeStream;
+                    await video.play();
+
+                    setTimeout(() => {
+                        if (view.style.display === 'flex' && !video.videoWidth) fallback.classList.remove('hidden');
+                    }, 1500);
+                } catch (e) {
+                    fallback.classList.remove('hidden');
+                }
+            },
+
+            stopFridgeCam() {
+                if (this.fridgeStream) {
+                    this.fridgeStream.getTracks().forEach(t => t.stop());
+                    this.fridgeStream = null;
+                }
+                document.getElementById('fridge-video').srcObject = null;
+                document.getElementById('fridge-view').style.display = 'none';
+            },
+
+            captureFridgePhoto() {
+                const video = document.getElementById('fridge-video');
+                if (!video.videoWidth) {
+                    document.getElementById('fridge-native-cam-btn').click();
+                    return;
+                }
+                const base64Data = this.toJpegBase64(video, video.videoWidth, video.videoHeight);
+                this.stopFridgeCam();
+                this.analyzeFridgeImage(base64Data);
+            },
+
+            // Réduit l'image (max 1280 px) pour accélérer l'envoi et éviter les erreurs de taille.
+            toJpegBase64(source, w, h) {
+                const scale = Math.min(1, 1280 / Math.max(w, h));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(w * scale);
+                canvas.height = Math.round(h * scale);
+                canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+                return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+            },
+
+            handleUploadedFridgePhoto(event) {
+                const file = event.target.files[0];
+                event.target.value = ''; // permet de re-choisir la même photo
+                if (!file) return;
+                this.stopFridgeCam();
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    const base64Data = this.toJpegBase64(img, img.naturalWidth, img.naturalHeight);
+                    URL.revokeObjectURL(url);
+                    this.analyzeFridgeImage(base64Data);
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    this.showToast("Format d'image non pris en charge.");
+                };
+                img.src = url;
+            },
+
+            async analyzeFridgeImage(base64Data) {
+                if (!this.requireKey()) return;
+                this.showLoadingAI('Inspection de ton frigo et création de recettes...', 'Chef IA • Frigo', 'fa-kitchen-set');
+
+                const prompt = `Agis comme un chef cuisinier créatif et nutritionniste. Regarde cette photo d'un frigo ou d'ingrédients.
+1. Liste brièvement les ingrédients principaux que tu repères.
+2. Propose 2 idées de recettes saines, gourmandes et faciles à faire avec ces ingrédients (avec le temps de préparation et les calories estimées par portion).
+Utilise un format clair avec des emojis et du texte en gras (**titre**). Réponds en français.`;
+
+                try {
+                    const response = await this.callGemini([
+                        { text: prompt },
+                        { inlineData: { mimeType: 'image/jpeg', data: base64Data } }
+                    ]);
+                    this.setAiContent(response);
+                    document.getElementById('btn-tts').classList.remove('hidden');
+                } catch (e) {
+                    this.setAiContent(this.aiErrorMessage(e, "Je n'ai pas réussi à bien voir les ingrédients sur la photo. Essaie avec un meilleur éclairage !"));
+                }
+            },
+
+            // --- Autres fonctions IA ---
+
+            parseJson(text) {
+                const cleaned = text.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+                const data = JSON.parse(cleaned);
+                return Array.isArray(data) ? data[0] : data;
+            },
+
+            async analyzeIA(text) {
+                text = text.trim();
+                if (!text) return;
+                if (!this.requireKey()) return;
+                this.showLoadingAI('Calcul des calories et macros...', 'Analyse Nutritionnelle', 'fa-calculator');
+                const prompt = `Agis comme un nutritionniste. Analyse ce repas décrit par l'utilisateur : ${JSON.stringify(text)}. Estime le total des kcal, protéines (p), glucides (g) et lipides (l) en grammes pour l'ensemble du repas. Réponds UNIQUEMENT en JSON : {"name":"nom court du plat","kcal":0,"p":0,"g":0,"l":0}`;
+                try {
+                    const result = this.parseJson(await this.callGemini(prompt, true));
+                    const item = {
+                        name: String(result.name || text).slice(0, 80),
+                        kcal: num(result.kcal), p: num(result.p), g: num(result.g), l: num(result.l)
+                    };
+                    this.addEntry(item);
+                    this.closeAI();
+                    this.showToast(`${item.name} ajouté !`);
+                } catch (e) {
+                    this.setAiContent(this.aiErrorMessage(e, "Désolé, je n'ai pas pu analyser ce repas. Réessaie avec plus de détails !"));
+                }
+            },
+
+            async getDailyAdvice() {
+                if (!this.requireKey()) return;
+                this.showLoadingAI('Bilan de ta journée en cours...', 'Coach Nutrition');
+                const summary = this.history.length > 0
+                    ? `Journal actuel : ${this.history.map(h => `${h.name} (${h.kcal} kcal)`).join(', ')}. Total : ${this.totalKcal} kcal sur un objectif de ${this.goalKcal} kcal (P:${this.totalP}g, G:${this.totalG}g, L:${this.totalL}g).`
+                    : "Le journal est vide pour l'instant.";
+
+                const prompt = `En tant que coach nutrition, analyse cette journée : ${summary} Donne 3 conseils courts et motivants pour améliorer l'équilibre alimentaire ou suggérer le prochain repas. Utilise des emojis. Réponds en français.`;
+
+                try {
+                    this.setAiContent(await this.callGemini(prompt));
+                    document.getElementById('btn-tts').classList.remove('hidden');
+                } catch (e) {
+                    this.setAiContent(this.aiErrorMessage(e, 'Impossible de générer des conseils pour le moment.'));
+                }
+            },
+
+            async getRecipeFor(id) {
+                const item = this.history.find(h => h.id === id);
+                if (!item) return;
+                if (!this.requireKey()) return;
+                this.showLoadingAI(`Création d'une recette avec ${item.name}...`, 'Idée Recette', 'fa-utensils');
+                const prompt = `Donne une idée de recette saine et rapide (max 3 étapes) utilisant cet ingrédient : ${item.name}. Sois créatif et gourmand. Réponds en français.`;
+
+                try {
+                    this.setAiContent(await this.callGemini(prompt));
+                    document.getElementById('btn-tts').classList.remove('hidden');
+                } catch (e) {
+                    this.setAiContent(this.aiErrorMessage(e, 'Oups, impossible de trouver une recette pour le moment !'));
+                }
+            },
+
+            async speakResponse() {
+                if (!this.lastAiResponse || !this.requireKey()) return;
+                if (this.audio) { this.audio.pause(); this.audio = null; }
+                this.showToast('Lecture audio en cours...');
+
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`;
+                const cleanText = this.lastAiResponse.replace(/[*#_`]/g, '');
+                const payload = {
+                    contents: [{ parts: [{ text: "Dis d'un ton chaleureux et dynamique : " + cleanText }] }],
+                    generationConfig: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } }
+                    }
+                };
+
+                try {
+                    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey }, body: JSON.stringify(payload) });
+                    if (!res.ok) throw new Error('TTS ' + res.status);
+                    const data = await res.json();
+                    const inline = data.candidates[0].content.parts[0].inlineData;
+                    const rate = Number((inline.mimeType || '').match(/rate=(\d+)/)?.[1]) || 24000;
+
+                    const binaryString = atob(inline.data);
+                    const bytes = new Uint8Array(binaryString.length);
+                    for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+
+                    const blob = new Blob([this.createWavHeader(bytes.length, rate), bytes], { type: 'audio/wav' });
+                    const audioUrl = URL.createObjectURL(blob);
+                    this.audio = new Audio(audioUrl);
+                    this.audio.onended = () => URL.revokeObjectURL(audioUrl);
+                    await this.audio.play();
+                } catch (e) {
+                    this.showToast('Erreur lors de la lecture audio.');
+                }
+            },
+
+            createWavHeader(dataLength, sampleRate) {
+                const header = new ArrayBuffer(44);
+                const view = new DataView(header);
+                view.setUint32(0, 0x52494646, false);   // "RIFF"
+                view.setUint32(4, 36 + dataLength, true);
+                view.setUint32(8, 0x57415645, false);   // "WAVE"
+                view.setUint32(12, 0x666d7420, false);  // "fmt "
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);            // PCM
+                view.setUint16(22, 1, true);            // mono
+                view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * 2, true);
+                view.setUint16(32, 2, true);
+                view.setUint16(34, 16, true);           // 16 bits
+                view.setUint32(36, 0x64617461, false);  // "data"
+                view.setUint32(40, dataLength, true);
+                return header;
+            },
+
+            // --- UI ---
+
+            showLoadingAI(msg, title = 'Assistant Gemini', icon = 'fa-wand-magic-sparkles') {
+                document.getElementById('ai-modal-title').innerHTML = `<i class="fa-solid ${icon} text-indigo-500"></i><span>${escapeHtml(title)}</span>`;
+                document.getElementById('ai-modal').style.display = 'flex';
+                clearTimeout(this.closeTimer);
+                setTimeout(() => document.getElementById('ai-sheet').classList.add('active'), 10);
+                document.getElementById('btn-tts').classList.add('hidden');
+                document.getElementById('ai-response-content').innerHTML = msg ? `
+                    <div class="flex flex-col items-center py-10">
+                        <div class="w-12 h-12 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                        <p class="font-bold text-slate-500 text-xs uppercase tracking-widest text-center animate-pulse">${escapeHtml(msg)}</p>
+                    </div>` : '';
+            },
+
+            setAiContent(text) {
+                this.lastAiResponse = text;
+                // On échappe d'abord le texte de l'IA, puis on applique le gras / les titres.
+                const formatted = escapeHtml(text)
+                    .replace(/^#{1,6}\s*(.+)$/gm, '<strong class="text-slate-900 font-extrabold">$1</strong>')
+                    .replace(/\*\*(.+?)\*\*/g, '<strong class="text-slate-900 font-extrabold">$1</strong>')
+                    .replace(/^\s*[*-]\s+/gm, '• ')
+                    .replace(/\n/g, '<br>');
+                document.getElementById('ai-response-content').innerHTML = `<div class="bg-slate-50 p-4 rounded-2xl border border-slate-100 text-slate-700 leading-relaxed">${formatted}</div>`;
+            },
+
+            closeAI() {
+                document.getElementById('ai-sheet').classList.remove('active');
+                this.closeTimer = setTimeout(() => document.getElementById('ai-modal').style.display = 'none', 300);
+            },
+
+            // --- Scanner code-barres ---
+
+            async startScan() {
+                if (typeof Html5Qrcode === 'undefined') {
+                    this.showToast('Le scanner ne s’est pas chargé (connexion ?).');
+                    return;
+                }
+                this.stopFridgeCam();
+                document.getElementById('scanner-view').style.display = 'flex';
+                this.scanHandled = false;
+                this.scanner = new Html5Qrcode('reader');
+                try {
+                    await this.scanner.start(
+                        { facingMode: 'environment' },
+                        { fps: 15, qrbox: { width: 250, height: 150 } },
+                        (code) => this.handleScan(code)
+                    );
+                } catch (e) {
+                    this.stopScan();
+                    this.showToast("Impossible d'accéder à la caméra.");
+                }
+            },
+
+            async stopScan() {
+                const scanner = this.scanner;
+                this.scanner = null;
+                document.getElementById('scanner-view').style.display = 'none';
+                if (scanner) {
+                    try { await scanner.stop(); } catch (e) {}
+                    try { scanner.clear(); } catch (e) {}
+                }
+            },
+
+            async handleScan(code) {
+                // Le scanner peut renvoyer le même code plusieurs fois avant de s'arrêter.
+                if (this.scanHandled) return;
+                this.scanHandled = true;
+                this.stopScan();
+                this.showToast('Recherche du produit...');
+                try {
+                    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_fr,brands,serving_size,serving_quantity,nutriments`);
+                    const data = await res.json();
+                    if (data.status !== 1) {
+                        this.showToast('Produit introuvable dans la base.');
+                        return;
+                    }
+                    const p = data.product;
+                    const n = p.nutriments || {};
+                    // Valeurs par portion si connues, sinon pour 100 g/ml.
+                    const hasServing = n['energy-kcal_serving'] != null;
+                    const s = hasServing ? '_serving' : '_100g';
+                    const kcal = n['energy-kcal' + s] ?? (n['energy' + s] != null ? n['energy' + s] / 4.184 : 0);
+                    const portion = hasServing ? (p.serving_size || 'portion') : '100 g';
+                    const item = {
+                        name: `${p.product_name_fr || p.product_name || 'Produit scanné'} (${portion})`.slice(0, 80),
+                        kcal: num(kcal),
+                        p: num(n['proteins' + s]),
+                        g: num(n['carbohydrates' + s]),
+                        l: num(n['fat' + s])
+                    };
+                    this.addEntry(item);
+                    this.showToast(`${item.name} ajouté !`);
+                } catch (e) {
+                    this.showToast('Erreur réseau lors du scan.');
+                }
+            },
+
+            // --- Journal ---
+
+            addEntry(item) {
+                if (this.day !== todayKey()) { this.day = todayKey(); this.history = []; }
+                const id = Date.now() + Math.floor(Math.random() * 1000);
+                const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                this.history.unshift({ ...item, id, time });
+                this.recalculateTotals();
+                this.save();
+                this.updateUI();
+            },
+
+            removeEntry(id) {
+                this.history = this.history.filter(item => item.id !== id);
+                this.recalculateTotals();
+                this.save();
+                this.updateUI();
+                this.showToast('Aliment supprimé');
+            },
+
+            recalculateTotals() {
+                const sum = (k) => Math.round(this.history.reduce((s, i) => s + (Number(i[k]) || 0), 0));
+                this.totalKcal = sum('kcal');
+                this.totalP = sum('p');
+                this.totalG = sum('g');
+                this.totalL = sum('l');
+            },
+
+            updateUI() {
+                document.getElementById('total-kcal').innerText = this.totalKcal;
+                document.getElementById('goal-kcal').innerText = this.goalKcal;
+                document.getElementById('total-p').innerText = this.totalP;
+                document.getElementById('total-g').innerText = this.totalG;
+                document.getElementById('total-l').innerText = this.totalL;
+
+                const pct = Math.min(100, Math.round((this.totalKcal / this.goalKcal) * 100));
+                const bar = document.getElementById('kcal-bar');
+                bar.style.width = `${pct}%`;
+                bar.classList.toggle('from-rose-500', this.totalKcal > this.goalKcal);
+                bar.classList.toggle('to-orange-500', this.totalKcal > this.goalKcal);
+
+                const count = this.history.length;
+                document.getElementById('meal-count').innerText = `${count} aliment${count > 1 ? 's' : ''}`;
+
+                const list = document.getElementById('log-list');
+                if (count === 0) {
+                    list.innerHTML = `
+                        <div class="bg-white/60 border border-dashed border-slate-200 rounded-3xl p-8 text-center my-4">
+                            <div class="w-16 h-16 bg-indigo-50 text-indigo-500 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl">
+                                <i class="fa-solid fa-utensils"></i>
+                            </div>
+                            <h3 class="text-sm font-bold text-slate-700 mb-1">Ton journal est vide</h3>
+                            <p class="text-xs text-slate-400 mb-5 leading-relaxed">Décris ton repas, scanne un code-barres ou prends ton frigo en photo pour des idées de recettes !</p>
+                            <button onclick="App.startFridgeCam()" class="inline-flex items-center gap-2 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-2.5 rounded-xl text-xs font-bold active:scale-95 transition-all">
+                                <i class="fa-solid fa-camera"></i>
+                                <span>Inspecter mon frigo 📸</span>
+                            </button>
+                            ${this.apiKey ? '' : '<p class="text-[11px] text-slate-400 mt-5">💡 Pour l’IA, ajoute ta clé Gemini dans <button onclick="App.openSettings()" class="font-bold text-indigo-600">les réglages ⚙️</button>.</p>'}
+                        </div>`;
+                    return;
+                }
+
+                list.innerHTML = this.history.map(item => `
+                    <div class="log-card">
+                        <div class="flex justify-between items-start mb-3">
+                            <div class="pr-2 min-w-0">
+                                <span class="font-extrabold text-slate-800 text-sm break-words">${escapeHtml(item.name)}</span>
+                                <span class="text-[10px] font-semibold text-slate-400 ml-1">${escapeHtml(item.time)}</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="font-black text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-xl text-xs">${num(item.kcal)} kcal</span>
+                                <button onclick="App.removeEntry(${Number(item.id)})" title="Supprimer" class="w-7 h-7 rounded-full text-slate-300 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors">
+                                    <i class="fa-solid fa-trash-can text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center pt-2 border-t border-slate-50">
+                            <div class="flex gap-2">
+                                <span class="text-[10px] font-bold bg-blue-50 text-blue-600 px-2 py-0.5 rounded-md">P: ${num(item.p)}g</span>
+                                <span class="text-[10px] font-bold bg-amber-50 text-amber-600 px-2 py-0.5 rounded-md">G: ${num(item.g)}g</span>
+                                <span class="text-[10px] font-bold bg-rose-50 text-rose-600 px-2 py-0.5 rounded-md">L: ${num(item.l)}g</span>
+                            </div>
+                            <button onclick="App.getRecipeFor(${Number(item.id)})" class="text-[11px] font-bold text-indigo-600 bg-indigo-50/70 px-3 py-1.5 rounded-xl flex items-center gap-1.5 active:scale-95 transition-all">
+                                <i class="fa-solid fa-utensils text-[10px]"></i>
+                                <span>Idée recette ✨</span>
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        };
+        App.init();
+    </script>
+</body>
+</html>
